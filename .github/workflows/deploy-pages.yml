@@ -24,10 +24,17 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
+      # 只发布静态站点文件，排除 php/ 等后端源码
+      - name: Prepare site
+        run: |
+          mkdir -p _site
+          cp index.html home.html taskflow.html task-form.html 404.html .nojekyll _site/
+          cp -r assets _site/
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./docs
+          path: ./_site
 
   deploy:
     needs: build

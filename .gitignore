@@ -7,3 +7,6 @@ Thumbs.db
 # 本地环境
 .env
 *.log
+
+# 构建产物
+_site/

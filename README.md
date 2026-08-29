@@ -4,8 +4,8 @@
 >
 > Kairos 计时与任务管理应用的 Web 版实现，采用 PHP + MariaDB 原生技术栈，可部署于 wsweb（安卓建站软件）运行。
 
-> **静态版（GitHub Pages）**：`docs/` 目录为纯静态实现，任务数据存于浏览器 localStorage，无需 PHP / 数据库。
-> 在线地址：<https://lylliu05.github.io/CaraneWebText/> · 说明见 [docs/README.md](docs/README.md)
+> **静态版（GitHub Pages）**：仓库根目录为纯静态实现，任务数据存于浏览器 localStorage，无需 PHP / 数据库；PHP + MariaDB 版源码已整理到 `php/` 目录。
+> 在线地址：<https://lylliu05.github.io/CaraneWebText/> · 说明见第 13 节「静态版（GitHub Pages）」
 
 ***
 
@@ -652,3 +652,65 @@ CaraneWebTest/                           # 项目根目录
 - 解释显而易见代码的废话注释 —— 删除
 - 与代码实现不一致的注释 —— 修改代码时同步更新
 - `TODO`/`FIXME` 不带说明 —— 应改为带说明或直接实现
+
+***
+
+## 13. 静态版（GitHub Pages）
+
+为便于在无 PHP 环境中展示，项目同时提供**纯静态版本**：不依赖后端与数据库，任务数据存放在浏览器 `localStorage`。
+
+在线地址：<https://lylliu05.github.io/CaraneWebText/>
+
+### 13.1 页面
+
+| 文件                | 说明                                              |
+| ----------------- | ----------------------------------------------- |
+| `index.html`      | 登录页（默认账号 `admin` / `admin123`）                |
+| `home.html`       | 首页概览：任务统计、功能清单、数据管理、运行环境                       |
+| `taskflow.html`   | 任务管理：树形展示、折叠/展开、完成切换、添加子任务、删除（含子任务）            |
+| `task-form.html`  | 任务表单：新建 / 编辑 / 创建子任务（支持改父任务，带循环引用校验）           |
+| `404.html`        | 站点 404 页                                        |
+| `assets/app.js`   | 核心逻辑：`Store` / `Auth` / `Tasks` / `UI` 四个模块    |
+| `assets/style.css`| 样式表                                             |
+
+### 13.2 数据存储
+
+| Key                    | 内容                     |
+| ---------------------- | ---------------------- |
+| `caraneweb.users.v1`   | 本地账号（密码为 SHA-256 摘要）  |
+| `caraneweb.session.v1` | 当前登录会话                |
+| `caraneweb.tasks.v1`   | 全部任务数据                |
+
+> 数据仅保存在当前浏览器，不会上传服务器。更换设备或清理缓存前，请在首页「数据管理」中导出 JSON 备份。
+>
+> 登录校验为纯前端演示级实现，无服务端参与，不能用于真实鉴权场景。
+
+### 13.3 本地预览
+
+由于使用 `crypto.subtle`（SHA-256），需通过 HTTP 访问：
+
+```bash
+python -m http.server 8000
+# 浏览器打开 http://localhost:8000/
+```
+
+### 13.4 部署
+
+`.github/workflows/deploy-pages.yml` 在每次推送到 `main` 时将根目录的静态文件打包为 `_site` 并发布，后端源码 `php/` 不会被发布。
+
+首次使用需在仓库 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**。
+
+### 13.5 当前仓库结构
+
+```
+CaraneWebTest/
+├── index.html / home.html / taskflow.html / task-form.html / 404.html
+├── assets/            # 静态版样式与脚本
+├── .nojekyll          # 禁用 Jekyll
+├── php/               # PHP + MariaDB 版（原根目录内容）
+│   ├── config.php  index.php  login.php  logout.php  home.php
+│   ├── install.php  task_action.php  task_form.php  taskflow.php
+│   ├── lib/  assets/  database/
+├── .github/workflows/deploy-pages.yml
+└── README.md / README1.md
+```
