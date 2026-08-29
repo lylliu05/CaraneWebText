@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>任务 · CaraneWebTest</title>
+    <link rel="stylesheet" href="assets/style.css">
+</head>
+<body class="app-page">
+    <div id="app-header"></div>
+
+    <main class="container">
+        <div id="flash-host"></div>
+
+        <div class="page-header">
+            <div>
+                <h2 class="page-title">任务管理</h2>
+                <p class="page-subtitle" id="page-subtitle"></p>
+            </div>
+            <a href="task-form.html" class="btn btn-primary">+ 新建任务</a>
+        </div>
+
+        <div id="task-container"></div>
+    </main>
+
+    <div id="app-footer"></div>
+    <div id="app-nav"></div>
+
+    <script src="assets/app.js"></script>
+    <script>
+    (function () {
+        'use strict';
+        var App = window.App;
+        var el = App.el;
+
+        if (!App.UI.renderShell('taskflow')) return;
+        App.UI.renderFooter();
+        App.UI.consumeFlash();
+
+        // 折叠状态（仅当前会话有效）
+        var collapsed = {};
+        var container = App.$('#task-container');
+
+        function render() {
+            var total = App.Tasks.count(false);
+            var done = App.Tasks.count(true);
+            App.$('#page-subtitle').textContent =
+                '共 ' + total + ' 项 · 已完成 ' + done + ' · 待完成 ' + (total - done);
+
+            container.innerHTML = '';
+            var tree = App.Tasks.tree();
+
+            if (!tree.length) {
+                container.appendChild(el('div', { class: 'empty-state' }, [
+                    el('p', { class: 'empty-icon', text: '📋' }),
+                    el('p', { class: 'empty-text', text: '暂无任务' }),
+                    el('p', { class: 'empty-hint', text: '点击右上角"新建任务"开始创建' })
+                ]));
+                return;
+            }
+
+            var treeNode = el('div', { class: 'task-tree' });
+            renderNodes(tree, 0, treeNode);
+            container.appendChild(treeNode);
+        }
+
+        function renderNodes(nodes, depth, host) {
+            nodes.forEach(function (node) {
+                var hasChildren = node.children.length > 0;
+                var isCollapsed = Boolean(collapsed[node.id]);
+
+                var item = el('div', {
+                    class: 'task-item' + (node.completed ? ' completed' : ''),
+                    style: 'margin-left:' + (depth * 24) + 'px'
+                });
+
+                /* --- 左侧主体 --- */
+                var main = el('div', { class: 'task-main' });
+
+                main.appendChild(el('button', {
+                    type: 'button',
+                    class: 'task-toggle' + (isCollapsed ? ' collapsed' : '') + (hasChildren ? '' : ' empty'),
+                    title: hasChildren ? '折叠 / 展开' : '',
+                    text: '▼',
+                    onclick: hasChildren ? function () {
+                        collapsed[node.id] = !collapsed[node.id];
+                        render();
+                    } : null
+                }));
+
+                main.appendChild(el('a', {
+                    href: '#',
+                    class: 'task-check' + (node.completed ? ' checked' : ''),
+                    title: '切换完成状态',
+                    text: node.completed ? '✓' : '',
+                    onclick: function (event) {
+                        event.preventDefault();
+                        try {
+                            App.Tasks.toggle(node.id);
+                            render();
+                        } catch (error) {
+                            App.UI.toast(error.message);
+                        }
+                    }
+                }));
+
+                main.appendChild(el('span', {
+                    class: 'task-priority ' + (App.PRIORITY_CLASS[node.priority] || 'pri-none'),
+                    text: App.PRIORITY_LABEL[node.priority] || node.priority
+                }));
+
+                main.appendChild(el('span', { class: 'task-title', text: node.title }));
+
+                if (hasChildren) {
+                    main.appendChild(el('span', { class: 'task-badge', text: '(' + node.children.length + ')' }));
+                }
+                if (node.start_date) {
+                    main.appendChild(el('span', { class: 'task-date', text: App.formatDate(node.start_date) }));
+                }
+                if (node.due_date) {
+                    main.appendChild(el('span', { class: 'task-date task-due', text: App.formatDate(node.due_date) }));
+                }
+                main.appendChild(el('span', {
+                    class: 'task-type-tag',
+                    text: App.TASK_TYPE_LABEL[node.task_type] || node.task_type
+                }));
+
+                /* --- 右侧操作 --- */
+                var actions = el('div', { class: 'task-actions' }, [
+                    el('a', {
+                        href: 'task-form.html?parent_id=' + node.id,
+                        class: 'btn-icon', title: '添加子任务', text: '＋'
+                    }),
+                    el('a', {
+                        href: 'task-form.html?id=' + node.id,
+                        class: 'btn-icon', title: '编辑', text: '✏️'
+                    }),
+                    el('a', {
+                        href: '#', class: 'btn-icon btn-danger-icon', title: '删除', text: '🗑',
+                        onclick: function (event) {
+                            event.preventDefault();
+                            var extra = hasChildren ? '及其 ' + node.children.length + ' 个子任务' : '';
+                            if (!window.confirm('确定删除此任务' + extra + '？')) return;
+                            try {
+                                var removed = App.Tasks.remove(node.id);
+                                App.UI.toast('已删除 ' + removed + ' 项任务');
+                                render();
+                            } catch (error) {
+                                App.UI.toast(error.message);
+                            }
+                        }
+                    })
+                ]);
+
+                item.appendChild(main);
+                item.appendChild(actions);
+                host.appendChild(item);
+
+                if (hasChildren && !isCollapsed) {
+                    renderNodes(node.children, depth + 1, host);
+                }
+            });
+        }
+
+        render();
+    })();
+    </script>
+</body>
+</html>

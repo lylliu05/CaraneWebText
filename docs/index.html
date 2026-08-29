@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CaraneWebTest · 登录</title>
+    <link rel="stylesheet" href="assets/style.css">
+</head>
+<body class="auth-page">
+    <div class="auth-card">
+        <h1 class="auth-title">CaraneWebTest</h1>
+        <p class="auth-subtitle">任务管理 · 静态版（GitHub Pages）</p>
+
+        <div id="login-error"></div>
+
+        <form id="login-form" class="auth-form" autocomplete="on">
+            <div class="form-group">
+                <label for="username">用户名</label>
+                <input type="text" id="username" name="username" placeholder="请输入用户名" required autofocus>
+            </div>
+            <div class="form-group">
+                <label for="password">密码</label>
+                <input type="password" id="password" name="password" placeholder="请输入密码" required>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block" id="login-submit">登录</button>
+        </form>
+
+        <p class="auth-hint">默认账号：admin / admin123</p>
+        <p class="auth-hint" id="storage-hint"></p>
+    </div>
+
+    <script src="assets/app.js"></script>
+    <script>
+    (function () {
+        'use strict';
+        var App = window.App;
+
+        // 已登录直接进入首页
+        if (App.Auth.user()) {
+            window.location.replace('home.html');
+            return;
+        }
+
+        var form = App.$('#login-form');
+        var errorHost = App.$('#login-error');
+        var submitBtn = App.$('#login-submit');
+
+        function showError(message) {
+            errorHost.innerHTML = '';
+            errorHost.appendChild(App.el('div', { class: 'alert alert-error', text: message }));
+        }
+
+        form.addEventListener('submit', function (event) {
+            event.preventDefault();
+            errorHost.innerHTML = '';
+            submitBtn.disabled = true;
+            submitBtn.textContent = '登录中…';
+
+            var username = App.$('#username').value.trim();
+            var password = App.$('#password').value;
+
+            App.Auth.login(username, password).then(function () {
+                window.location.replace('home.html');
+            }).catch(function (error) {
+                showError(error.message || '登录失败');
+            }).then(function () {
+                submitBtn.disabled = false;
+                submitBtn.textContent = '登录';
+            });
+        });
+    })();
+    </script>
+</body>
+</html>
