@@ -56,6 +56,21 @@
                 </div>
             </div>
 
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="timer_type">计时模式</label>
+                    <select id="timer_type" name="timer_type">
+                        <option value="">未设置</option>
+                        <option value="COUNTDOWN">倒计时</option>
+                        <option value="STOPWATCH">正计时</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="duration_minutes">计划时长（分钟）</label>
+                    <input type="number" id="duration_minutes" min="1" max="600" placeholder="如 25">
+                </div>
+            </div>
+
             <div class="form-group">
                 <label for="parent_id">父任务</label>
                 <select id="parent_id" name="parent_id">
@@ -117,6 +132,9 @@
         App.$('#priority').value = isEdit ? task.priority : 'NONE';
         App.$('#start_date').value = isEdit && task.start_date ? task.start_date : App.todayStr();
         App.$('#due_date').value = isEdit && task.due_date ? task.due_date : '';
+        App.$('#timer_type').value = isEdit && task.timer_type ? task.timer_type : '';
+        App.$('#duration_minutes').value = isEdit && task.duration_seconds
+            ? Math.round(task.duration_seconds / 60) : '';
         parentSelect.value = initialParent ? String(initialParent) : '';
 
         /* ===== 父任务面包屑 ===== */
@@ -144,7 +162,10 @@
                 task_type: App.$('#task_type').value,
                 priority: App.$('#priority').value,
                 start_date: App.$('#start_date').value,
-                due_date: App.$('#due_date').value
+                due_date: App.$('#due_date').value,
+                timer_type: App.$('#timer_type').value || null,
+                duration_seconds: App.$('#duration_minutes').value
+                    ? Number(App.$('#duration_minutes').value) * 60 : 0
             };
             if (!isEdit || parentSelect.value !== String(initialParent || '')) {
                 payload.parent_id = parentSelect.value;

@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>数据 · CaraneWebTest</title>
+    <link rel="stylesheet" href="assets/style.css">
+</head>
+<body class="app-page">
+    <div id="app-header"></div>
+
+    <main class="container">
+        <div id="flash-host"></div>
+
+        <div class="page-header">
+            <h2 class="page-title">数据看板</h2>
+            <p class="page-subtitle" id="page-subtitle"></p>
+        </div>
+
+        <section class="stats-grid" id="stats-grid"></section>
+
+        <section class="card">
+            <h3>今日推荐</h3>
+            <div class="stat-row" id="recommend-row"></div>
+            <p class="data-hint" id="recommend-hint"></p>
+        </section>
+
+        <section class="card">
+            <h3>近 30 天 · 任务完成</h3>
+            <div class="heat-band" id="heat-tasks"></div>
+            <p class="data-hint">颜色越深表示当天完成的任务越多（3 日滚动平均 + 对数压缩）。</p>
+        </section>
+
+        <section class="card">
+            <h3>近 30 天 · 计时时长</h3>
+            <div class="heat-band" id="heat-timer"></div>
+            <p class="data-hint">颜色越深表示当天累计计时越长。</p>
+        </section>
+
+        <section class="card">
+            <h3>任务分布</h3>
+            <ul class="dist-list" id="dist-type"></ul>
+            <ul class="dist-list" id="dist-priority"></ul>
+        </section>
+
+        <section class="card">
+            <h3>数据管理</h3>
+            <div class="data-actions">
+                <button type="button" class="btn" id="btn-export">⬇ 导出 JSON</button>
+                <button type="button" class="btn" id="btn-import">⬆ 导入 JSON</button>
+                <button type="button" class="btn btn-danger" id="btn-clear">清空任务</button>
+                <input type="file" id="file-input" accept="application/json,.json" hidden>
+            </div>
+            <p class="data-hint">
+                任务与计时数据都保存在当前浏览器的 localStorage 中，不会上传到服务器。
+                更换浏览器或清理缓存前请先导出备份。
+            </p>
+        </section>
+    </main>
+
+    <div id="app-footer"></div>
+    <div id="app-nav"></div>
+
+    <script src="assets/app.js"></script>
+    <script>
+    (function () {
+        'use strict';
+        var App = window.App;
+        var el = App.el;
+
+        if (!App.UI.renderShell('dashboard')) return;
+        App.UI.renderFooter();
+        App.UI.consumeFlash();
+
+        var SPAN = 30;
+
+        /** 近 N 天的每日统计（任务完成数按 updated_at 近似，计时取历史记录） */
+        function dailyStats() {
+            var days = [];
+            var base = new Date();
+            base.setHours(0, 0, 0, 0);
+            for (var i = SPAN - 1; i >= 0; i--) {
+                var day = App.addDays(base, -i);
+                var key = App.toDay(day);
+                days.push({
+                    key: key,
+                    date: day,
+                    completed: 0,
+                    seconds: App.Timer.secondsOn(key),
+                    weekend: day.getDay() === 0 || day.getDay() === 6
+                });
+            }
+
+            var index = {};
+            days.forEach(function (item) { index[item.key] = item; });
+            App.Tasks.all().forEach(function (task) {
+                if (!task.completed || !task.updated_at) return;
+                var key = String(task.updated_at).slice(0, 10);
+                if (index[key]) index[key].completed += 1;
+            });
+            return days;
+        }
+
+        /** 热力等级：3 日滚动平均 + p95 截断 + 对数压缩 */
+        function heatLevels(values) {
+            var smoothed = values.map(function (value, i) {
+                var left = typeof values[i - 1] === 'number' ? values[i - 1] : 0;
+                var right = typeof values[i + 1] === 'number' ? values[i + 1] : 0;
+                return (left + value + right) / 3;
+            });
+            var sorted = smoothed.slice().sort(function (a, b) { return a - b; });
+            var p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] || 0;
+            if (p95 <= 0) return smoothed.map(function () { return 0; });
+            return smoothed.map(function (value) {
+                return Math.max(0, Math.min(1, Math.log(value + 1) / Math.log(p95 + 1)));
+            });
+        }
+
+        function renderHeat(host, levels, tooltip, color) {
+            host.innerHTML = '';
+            levels.forEach(function (level, i) {
+                host.appendChild(el('span', {
+                    class: 'heat-cell',
+                    title: tooltip[i],
+                    style: 'background:' + color.replace('ALPHA', (0.12 + level * 0.88).toFixed(2))
+                }));
+            });
+        }
+
+        /** 今日推荐：按工作日/周末分类 + 指数衰减加权平均 */
+        function recommend(days) {
+            var now = new Date();
+            var weekend = now.getDay() === 0 || now.getDay() === 6;
+            var samples = days.slice(0, SPAN - 1).filter(function (item) {
+                return item.weekend === weekend;
+            });
+
+            if (samples.length < 3) {
+                return { tasks: 3, minutes: 90, based: false };
+            }
+
+            var lambda = 0.2;
+            var weightSum = 0;
+            var taskSum = 0;
+            var secondSum = 0;
+            samples.forEach(function (item, i) {
+                var age = samples.length - 1 - i;
+                var weight = Math.exp(-lambda * age);
+                weightSum += weight;
+                taskSum += item.completed * weight;
+                secondSum += item.seconds * weight;
+            });
+            return {
+                tasks: Math.max(1, Math.round(taskSum / weightSum)),
+                minutes: Math.max(5, Math.round(secondSum / weightSum / 60)),
+                based: true
+            };
+        }
+
+        function render() {
+            var days = dailyStats();
+            var today = days[days.length - 1];
+
+            App.$('#page-subtitle').textContent =
+                '今日完成 ' + today.completed + ' 项 · 今日计时 ' + App.formatDuration(today.seconds);
+
+            /* 顶部统计 */
+            var grid = App.$('#stats-grid');
+            grid.innerHTML = '';
+            [
+                { num: String(App.Tasks.count(false)), label: '总任务', cls: '' },
+                { num: String(App.Tasks.count(true)), label: '已完成', cls: 'stat-completed' },
+                { num: String(App.Tasks.count(false) - App.Tasks.count(true)), label: '待完成', cls: 'stat-pending' }
+            ].forEach(function (item) {
+                grid.appendChild(el('a', { class: 'stat-card ' + item.cls, href: 'taskflow.html' }, [
+                    el('span', { class: 'stat-num', text: item.num }),
+                    el('span', { class: 'stat-label', text: item.label })
+                ]));
+            });
+
+            /* 今日推荐 */
+            var rec = recommend(days);
+            var recRow = App.$('#recommend-row');
+            recRow.innerHTML = '';
+            [
+                { num: rec.tasks + ' 个', label: '建议完成任务' },
+                { num: rec.minutes + ' 分', label: '建议计时时长' },
+                { num: App.formatDuration(today.seconds), label: '今日已计时' }
+            ].forEach(function (item) {
+                recRow.appendChild(el('div', { class: 'stat-mini' }, [
+                    el('span', { class: 'stat-mini-num', text: item.num }),
+                    el('span', { class: 'stat-mini-label', text: item.label })
+                ]));
+            });
+            App.$('#recommend-hint').textContent = rec.based
+                ? '基于过去 30 天同类日期（工作日 / 周末）的指数衰减加权平均值。'
+                : '历史数据不足 3 天，当前显示的是默认推荐值（3 个任务 / 90 分钟）。';
+
+            /* 热力色带 */
+            var taskLevels = heatLevels(days.map(function (d) { return d.completed; }));
+            var timerLevels = heatLevels(days.map(function (d) { return d.seconds / 60; }));
+            renderHeat(App.$('#heat-tasks'), taskLevels,
+                days.map(function (d) { return App.formatDate(d.key) + ' · 完成 ' + d.completed + ' 项'; }),
+                'rgba(56, 161, 105, ALPHA)');
+            renderHeat(App.$('#heat-timer'), timerLevels,
+                days.map(function (d) { return App.formatDate(d.key) + ' · 计时 ' + App.formatDuration(d.seconds); }),
+                'rgba(47, 111, 237, ALPHA)');
+
+            /* 任务分布 */
+            var typeCount = {};
+            var priorityCount = {};
+            var list = App.Tasks.all();
+            list.forEach(function (task) {
+                typeCount[task.task_type] = (typeCount[task.task_type] || 0) + 1;
+                priorityCount[task.priority] = (priorityCount[task.priority] || 0) + 1;
+            });
+
+            var typeHost = App.$('#dist-type');
+            typeHost.innerHTML = '';
+            Object.keys(App.TASK_TYPE_LABEL).forEach(function (key) {
+                typeHost.appendChild(distRow(App.TASK_TYPE_LABEL[key],
+                    typeCount[key] || 0, list.length, '#2f6fed'));
+            });
+
+            var priorityHost = App.$('#dist-priority');
+            priorityHost.innerHTML = '';
+            Object.keys(App.PRIORITY_LABEL).forEach(function (key) {
+                priorityHost.appendChild(distRow('优先级 · ' + App.PRIORITY_LABEL[key],
+                    priorityCount[key] || 0, list.length, '#dd6b20'));
+            });
+        }
+
+        function distRow(label, value, total, color) {
+            var percent = total ? Math.round((value / total) * 100) : 0;
+            return el('li', { class: 'dist-item' }, [
+                el('span', { class: 'dist-label', text: label }),
+                el('span', { class: 'dist-bar' }, [
+                    el('span', { class: 'dist-bar-fill', style: 'width:' + percent + '%;background:' + color })
+                ]),
+                el('span', { class: 'dist-value', text: value + ' (' + percent + '%)' })
+            ]);
+        }
+
+        /* ===== 数据管理 ===== */
+        App.$('#btn-export').addEventListener('click', function () {
+            var blob = new Blob([App.Tasks.exportJSON()], { type: 'application/json' });
+            var url = URL.createObjectURL(blob);
+            var link = el('a', { href: url, download: 'caraneweb-tasks-' + App.todayStr() + '.json' });
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            URL.revokeObjectURL(url);
+            App.UI.toast('已导出任务数据');
+        });
+
+        var fileInput = App.$('#file-input');
+        App.$('#btn-import').addEventListener('click', function () { fileInput.click(); });
+        fileInput.addEventListener('change', function () {
+            var file = fileInput.files && fileInput.files[0];
+            if (!file) return;
+            var reader = new FileReader();
+            reader.onload = function () {
+                try {
+                    var count = App.Tasks.importJSON(String(reader.result), 'merge');
+                    App.UI.flash('成功导入 ' + count + ' 条任务');
+                    window.location.reload();
+                } catch (error) {
+                    App.UI.toast('导入失败：' + error.message);
+                }
+            };
+            reader.readAsText(file);
+            fileInput.value = '';
+        });
+
+        App.$('#btn-clear').addEventListener('click', function () {
+            if (!window.confirm('确定清空全部任务？建议先导出备份。')) return;
+            App.Tasks.clear();
+            App.UI.flash('任务已清空');
+            window.location.reload();
+        });
+
+        render();
+    })();
+    </script>
+</body>
+</html>

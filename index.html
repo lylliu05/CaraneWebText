@@ -35,9 +35,9 @@
         'use strict';
         var App = window.App;
 
-        // 已登录直接进入首页
+        // 已登录直接进入任务页
         if (App.Auth.user()) {
-            window.location.replace('home.html');
+            window.location.replace('taskflow.html');
             return;
         }
 
@@ -60,7 +60,7 @@
             var password = App.$('#password').value;
 
             App.Auth.login(username, password).then(function () {
-                window.location.replace('home.html');
+                window.location.replace('taskflow.html');
             }).catch(function (error) {
                 showError(error.message || '登录失败');
             }).then(function () {

@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>思维导图 · CaraneWebTest</title>
+    <link rel="stylesheet" href="assets/style.css">
+</head>
+<body class="app-page">
+    <div id="app-header"></div>
+
+    <main class="container">
+        <div class="page-header">
+            <div>
+                <h2 class="page-title">思维导图</h2>
+                <p class="page-subtitle" id="page-subtitle"></p>
+            </div>
+            <div class="toolbar">
+                <button type="button" class="btn btn-sm" id="btn-expand">展开全部</button>
+                <button type="button" class="btn btn-sm" id="btn-collapse">折叠全部</button>
+                <button type="button" class="btn btn-sm" id="btn-reset">重置视图</button>
+            </div>
+        </div>
+
+        <div class="card mindmap-card">
+            <div class="mindmap-canvas" id="mindmap-host"></div>
+        </div>
+
+        <p class="data-hint">拖拽画布平移，滚轮缩放；单击节点折叠 / 展开，双击节点进入编辑。</p>
+    </main>
+
+    <div id="app-footer"></div>
+    <div id="app-nav"></div>
+
+    <script src="assets/app.js"></script>
+    <script>
+    (function () {
+        'use strict';
+        var App = window.App;
+        var SVG_NS = 'http://www.w3.org/2000/svg';
+
+        if (!App.UI.renderShell('mindmap')) return;
+        App.UI.renderFooter();
+
+        var TOP = 24;
+        var LEFT = 24;
+        var ROW = 46;
+        var COL = 210;
+        var NODE_W = 168;
+        var NODE_H = 32;
+
+        var collapsed = {};
+        var view = { scale: 1, tx: 0, ty: 0 };
+        var host = App.$('#mindmap-host');
+
+        /** 树形数据 → 节点与连线坐标 */
+        function layout(tree) {
+            var nodes = [];
+            var links = [];
+            var cursor = 0;
+
+            function walk(node, depth) {
+                var item = {
+                    id: node.id,
+                    title: node.title,
+                    completed: node.completed,
+                    priority: node.priority,
+                    childCount: node.children.length,
+                    collapsed: Boolean(collapsed[node.id]),
+                    depth: depth
+                };
+                var children = item.collapsed ? [] : node.children;
+
+                if (children.length) {
+                    var kids = children.map(function (child) { return walk(child, depth + 1); });
+                    item.y = (kids[0].y + kids[kids.length - 1].y) / 2;
+                    kids.forEach(function (kid) { links.push({ from: item, to: kid }); });
+                } else {
+                    item.y = TOP + (cursor++) * ROW;
+                }
+                item.x = LEFT + depth * COL;
+                nodes.push(item);
+                return item;
+            }
+
+            tree.forEach(function (root) { walk(root, 0); });
+            return { nodes: nodes, links: links };
+        }
+
+        /** 节点状态：已完成 / 进行中（含已完成子节点）/ 待开始 */
+        function nodeClass(node) {
+            if (node.completed) return 'mm-done';
+            if (node.childCount > 0) return 'mm-doing';
+            return 'mm-todo';
+        }
+
+        function svgEl(tag, attrs) {
+            var node = document.createElementNS(SVG_NS, tag);
+            Object.keys(attrs || {}).forEach(function (key) {
+                node.setAttribute(key, attrs[key]);
+            });
+            return node;
+        }
+
+        function render() {
+            var tree = App.Tasks.tree();
+            App.$('#page-subtitle').textContent =
+                '共 ' + App.Tasks.count(false) + ' 项任务 · 已完成 ' + App.Tasks.count(true) + ' 项';
+            host.innerHTML = '';
+
+            if (!tree.length) {
+                host.appendChild(App.el('div', { class: 'empty-state' }, [
+                    App.el('p', { class: 'empty-icon', text: '🌳' }),
+                    App.el('p', { class: 'empty-text', text: '暂无任务' }),
+                    App.el('p', { class: 'empty-hint', text: '先到任务页创建任务，这里会自动生成导图' })
+                ]));
+                return;
+            }
+
+            var data = layout(tree);
+            var maxDepth = data.nodes.reduce(function (acc, n) { return Math.max(acc, n.depth); }, 0);
+            var maxY = data.nodes.reduce(function (acc, n) { return Math.max(acc, n.y); }, 0);
+            var width = LEFT * 2 + (maxDepth + 1) * COL;
+            var height = maxY + ROW * 2;
+
+            var svg = svgEl('svg', {
+                width: Math.max(width, host.clientWidth || 640),
+                height: Math.max(height, 320),
+                class: 'mindmap-svg'
+            });
+            var canvas = svgEl('g', {});
+
+            data.links.forEach(function (link) {
+                var x1 = link.from.x + NODE_W;
+                var y1 = link.from.y + NODE_H / 2;
+                var x2 = link.to.x;
+                var y2 = link.to.y + NODE_H / 2;
+                var mid = (x1 + x2) / 2;
+                canvas.appendChild(svgEl('path', {
+                    d: 'M' + x1 + ',' + y1 + ' C' + mid + ',' + y1 + ' ' + mid + ',' + y2 + ' ' + x2 + ',' + y2,
+                    class: 'mm-link'
+                }));
+            });
+
+            data.nodes.forEach(function (node) {
+                var group = svgEl('g', { class: 'mm-node ' + nodeClass(node) });
+
+                group.appendChild(svgEl('rect', {
+                    x: node.x, y: node.y, width: NODE_W, height: NODE_H, rx: 6, ry: 6
+                }));
+
+                var text = svgEl('text', { x: node.x + 12, y: node.y + 21 });
+                var label = node.title.length > 12 ? node.title.slice(0, 12) + '…' : node.title;
+                text.textContent = (node.completed ? '✓ ' : '') + label;
+                group.appendChild(text);
+
+                if (node.childCount > 0) {
+                    var badge = svgEl('text', { x: node.x + NODE_W - 12, y: node.y + 21, class: 'mm-badge' });
+                    badge.textContent = node.collapsed ? '+' + node.childCount : '−';
+                    group.appendChild(badge);
+                }
+
+                group.addEventListener('click', function () {
+                    if (node.childCount > 0) {
+                        collapsed[node.id] = !collapsed[node.id];
+                        render();
+                    }
+                });
+                group.addEventListener('dblclick', function () {
+                    window.location.href = 'task-form.html?id=' + node.id;
+                });
+
+                canvas.appendChild(group);
+            });
+
+            svg.appendChild(canvas);
+            host.appendChild(svg);
+            applyView(svg, canvas);
+            bindPanZoom(svg, canvas);
+        }
+
+        function applyView(svg, canvas) {
+            canvas.setAttribute('transform',
+                'translate(' + view.tx + ',' + view.ty + ') scale(' + view.scale + ')');
+            svg.setAttribute('data-scale', view.scale);
+        }
+
+        function bindPanZoom(svg, canvas) {
+            var dragging = false;
+            var last = null;
+
+            svg.addEventListener('mousedown', function (event) {
+                dragging = true;
+                last = { x: event.clientX, y: event.clientY };
+                svg.classList.add('grabbing');
+            });
+            window.addEventListener('mouseup', function () {
+                dragging = false;
+                svg.classList.remove('grabbing');
+            });
+            window.addEventListener('mousemove', function (event) {
+                if (!dragging || !last) return;
+                view.tx += event.clientX - last.x;
+                view.ty += event.clientY - last.y;
+                last = { x: event.clientX, y: event.clientY };
+                applyView(svg, canvas);
+            });
+            svg.addEventListener('wheel', function (event) {
+                event.preventDefault();
+                var next = view.scale * (event.deltaY > 0 ? 0.9 : 1.1);
+                view.scale = Math.min(2.5, Math.max(0.4, next));
+                applyView(svg, canvas);
+            }, { passive: false });
+        }
+
+        App.$('#btn-expand').addEventListener('click', function () { collapsed = {}; render(); });
+
+        App.$('#btn-collapse').addEventListener('click', function () {
+            App.Tasks.all().forEach(function (task) {
+                if (App.Tasks.childrenOf(task.id).length) collapsed[task.id] = true;
+            });
+            render();
+        });
+
+        App.$('#btn-reset').addEventListener('click', function () {
+            view = { scale: 1, tx: 0, ty: 0 };
+            render();
+        });
+
+        render();
+    })();
+    </script>
+</body>
+</html>

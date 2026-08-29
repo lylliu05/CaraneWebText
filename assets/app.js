@@ -19,6 +19,8 @@
     var KEY_USERS = 'caraneweb.users.v1';
     var KEY_SESSION = 'caraneweb.session.v1';
     var KEY_TASKS = 'caraneweb.tasks.v1';
+    var KEY_TIMER = 'caraneweb.timer.v1';
+    var KEY_HISTORY = 'caraneweb.history.v1';
     var KEY_FLASH = 'caraneweb.flash';
 
     var PRIORITY_LABEL = { NONE: '无', LOW: '低', MEDIUM: '中', HIGH: '高' };
@@ -26,11 +28,11 @@
     var TASK_TYPE_LABEL = { NORMAL: '普通任务', PROJECT_TASK: '项目任务', HABIT_TRACKER: '习惯养成' };
 
     var NAV_ITEMS = [
-        { key: 'home', label: '首页', href: 'home.html', icon: '🏠' },
         { key: 'taskflow', label: '任务', href: 'taskflow.html', icon: '📋' },
-        { key: 'mindmap', label: '导图', href: '', icon: '🌳' },
-        { key: 'gantt', label: '甘特', href: '', icon: '📊' },
-        { key: 'dashboard', label: '数据', href: '', icon: '📈' }
+        { key: 'timer', label: '计时', href: 'timer.html', icon: '⏱' },
+        { key: 'mindmap', label: '导图', href: 'mindmap.html', icon: '🌳' },
+        { key: 'gantt', label: '甘特', href: 'gantt.html', icon: '📊' },
+        { key: 'dashboard', label: '数据', href: 'dashboard.html', icon: '📈' }
     ];
 
     /* ==================== 基础工具 ==================== */
@@ -89,6 +91,45 @@
         function pad(n) { return ('0' + n).slice(-2); }
         return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
             ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+    }
+
+    /** 毫秒 → mm:ss 或 h:mm:ss */
+    function formatClock(ms) {
+        var total = Math.max(0, Math.round(ms / 1000));
+        var h = Math.floor(total / 3600);
+        var m = Math.floor((total % 3600) / 60);
+        var s = total % 60;
+        function pad(n) { return ('0' + n).slice(-2); }
+        return h > 0 ? h + ':' + pad(m) + ':' + pad(s) : pad(m) + ':' + pad(s);
+    }
+
+    /** 秒数 → 「x 小时 y 分」或「x 分」 */
+    function formatDuration(seconds) {
+        var total = Math.max(0, Math.round(Number(seconds) || 0));
+        if (total < 60) return total + ' 秒';
+        var m = Math.round(total / 60);
+        if (m < 60) return m + ' 分';
+        return Math.floor(m / 60) + ' 小时 ' + (m % 60) + ' 分';
+    }
+
+    /** 日期字符串（yyyy-MM-dd）→ Date（本地零点） */
+    function parseDay(value) {
+        var parts = String(value || '').split('-');
+        if (parts.length !== 3) return null;
+        return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    }
+
+    /** Date → yyyy-MM-dd */
+    function toDay(date) {
+        function pad(n) { return ('0' + n).slice(-2); }
+        return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
+    }
+
+    /** 在给定日期上加减天数 */
+    function addDays(date, amount) {
+        var next = new Date(date.getTime());
+        next.setDate(next.getDate() + amount);
+        return next;
     }
 
     /**
@@ -282,6 +323,8 @@
                 parent_id: parentId,
                 start_date: data.start_date || null,
                 due_date: data.due_date || null,
+                timer_type: data.timer_type || null,
+                duration_seconds: Number(data.duration_seconds) || 0,
                 completed: 0,
                 sort_order: Tasks.nextSortOrder(parentId),
                 created_at: new Date().toISOString(),
@@ -306,6 +349,8 @@
             if ('priority' in data) task.priority = data.priority;
             if ('start_date' in data) task.start_date = data.start_date || null;
             if ('due_date' in data) task.due_date = data.due_date || null;
+            if ('timer_type' in data) task.timer_type = data.timer_type || null;
+            if ('duration_seconds' in data) task.duration_seconds = Number(data.duration_seconds) || 0;
 
             if ('parent_id' in data) {
                 var parentId = data.parent_id ? Number(data.parent_id) : null;
@@ -433,6 +478,116 @@
         });
     }
 
+    /* ==================== 计时器 ==================== */
+
+    /**
+     * 计时会话与历史
+     *
+     * 会话只记录绝对时间戳（startedAt / pausedMs / pausedAt），
+     * 页面刷新或关闭后按当前时间重算已用时长，实现恢复。
+     */
+    var Timer = {
+        session: function () { return Store.read(KEY_TIMER, null); },
+
+        /** 基于绝对时间戳推导当前状态 */
+        state: function () {
+            var session = Timer.session();
+            if (!session) return null;
+
+            var now = Date.now();
+            var elapsed = session.status === 'paused'
+                ? session.pausedAt - session.startedAt - session.pausedMs
+                : now - session.startedAt - session.pausedMs;
+            if (elapsed < 0) elapsed = 0;
+
+            var isCountdown = session.mode === 'COUNTDOWN';
+            return {
+                taskId: session.taskId,
+                title: session.title,
+                mode: session.mode,
+                status: session.status,
+                durationMs: session.durationMs,
+                elapsedMs: elapsed,
+                remainingMs: isCountdown ? Math.max(0, session.durationMs - elapsed) : 0,
+                finished: isCountdown && elapsed >= session.durationMs
+            };
+        },
+
+        /** 开始计时：mode = COUNTDOWN | STOPWATCH，minutes 为倒计时计划分钟数 */
+        start: function (task, mode, minutes) {
+            var isCountdown = mode === 'COUNTDOWN';
+            var planMs = isCountdown
+                ? Math.max(1, Number(minutes) || (task.duration_seconds ? Math.round(task.duration_seconds / 60) : 25)) * 60000
+                : 0;
+            Store.write(KEY_TIMER, {
+                taskId: task.id,
+                title: task.title,
+                mode: isCountdown ? 'COUNTDOWN' : 'STOPWATCH',
+                durationMs: planMs,
+                startedAt: Date.now(),
+                pausedMs: 0,
+                pausedAt: null,
+                status: 'running'
+            });
+        },
+
+        pause: function () {
+            var session = Timer.session();
+            if (!session || session.status !== 'running') return;
+            session.status = 'paused';
+            session.pausedAt = Date.now();
+            Store.write(KEY_TIMER, session);
+        },
+
+        resume: function () {
+            var session = Timer.session();
+            if (!session || session.status !== 'paused') return;
+            session.pausedMs += Date.now() - session.pausedAt;
+            session.pausedAt = null;
+            session.status = 'running';
+            Store.write(KEY_TIMER, session);
+        },
+
+        /** 结束计时并写入历史，返回本次秒数；aborted 标记为提前终止 */
+        stop: function (aborted) {
+            var state = Timer.state();
+            if (!state) return 0;
+            var seconds = Math.round(state.elapsedMs / 1000);
+            if (seconds > 0) {
+                var history = Store.read(KEY_HISTORY, []);
+                history.push({
+                    taskId: state.taskId,
+                    title: state.title,
+                    seconds: seconds,
+                    mode: state.mode,
+                    date: todayStr(),
+                    finishedAt: new Date().toISOString(),
+                    aborted: aborted ? 1 : 0
+                });
+                Store.write(KEY_HISTORY, history);
+            }
+            Store.remove(KEY_TIMER);
+            return seconds;
+        },
+
+        history: function () {
+            var list = Store.read(KEY_HISTORY, []);
+            return Array.isArray(list) ? list : [];
+        },
+
+        /** 指定日期的累计计时秒数 */
+        secondsOn: function (day) {
+            return Timer.history().filter(function (item) { return item.date === day; })
+                .reduce(function (acc, item) { return acc + item.seconds; }, 0);
+        },
+
+        /** 任务累计计时秒数 */
+        secondsOf: function (taskId) {
+            return Timer.history().filter(function (item) { return item.taskId === taskId; })
+                .reduce(function (acc, item) { return acc + item.seconds; }, 0);
+        }
+    };
+
     /* ==================== UI 外壳 ==================== */
 
     var UI = {
@@ -533,10 +688,16 @@
         Store: Store,
         Auth: Auth,
         Tasks: Tasks,
+        Timer: Timer,
         UI: UI,
         el: el,
         $: $,
         formatDate: formatDate,
+        formatClock: formatClock,
+        formatDuration: formatDuration,
+        parseDay: parseDay,
+        toDay: toDay,
+        addDays: addDays,
         todayStr: todayStr,
         nowStr: nowStr
     };

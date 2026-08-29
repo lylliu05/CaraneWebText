@@ -41,6 +41,19 @@
         var collapsed = {};
         var container = App.$('#task-container');
 
+        /** 开始计时：已有会话时先确认是否切换 */
+        function startTimer(task) {
+            var current = App.Timer.state();
+            if (current && !window.confirm('当前正在计时「' + current.title + '」，是否切换到本任务？')) return;
+            if (current) App.Timer.stop(true);
+
+            var mode = task.timer_type || (task.duration_seconds > 0 ? 'COUNTDOWN' : 'STOPWATCH');
+            var minutes = task.duration_seconds ? Math.round(task.duration_seconds / 60) : 25;
+            App.Timer.start(task, mode, minutes);
+            App.UI.toast('已开始计时：' + task.title);
+            window.location.href = 'timer.html';
+        }
+
         function render() {
             var total = App.Tasks.count(false);
             var done = App.Tasks.count(true);
@@ -125,8 +138,23 @@
                     text: App.TASK_TYPE_LABEL[node.task_type] || node.task_type
                 }));
 
+                /* --- 已累计计时 --- */
+                var spent = App.Timer.secondsOf(node.id);
+                if (spent > 0) {
+                    main.appendChild(el('span', {
+                        class: 'task-badge', text: '⏱' + App.formatDuration(spent)
+                    }));
+                }
+
                 /* --- 右侧操作 --- */
                 var actions = el('div', { class: 'task-actions' }, [
+                    el('a', {
+                        href: '#', class: 'btn-icon', title: '开始计时', text: '▶',
+                        onclick: function (event) {
+                            event.preventDefault();
+                            startTimer(node);
+                        }
+                    }),
                     el('a', {
                         href: 'task-form.html?parent_id=' + node.id,
                         class: 'btn-icon', title: '添加子任务', text: '＋'

@@ -665,13 +665,18 @@ CaraneWebTest/                           # 项目根目录
 
 | 文件                | 说明                                              |
 | ----------------- | ----------------------------------------------- |
-| `index.html`      | 登录页（默认账号 `admin` / `admin123`）                |
-| `home.html`       | 首页概览：任务统计、功能清单、数据管理、运行环境                       |
-| `taskflow.html`   | 任务管理：树形展示、折叠/展开、完成切换、添加子任务、删除（含子任务）            |
-| `task-form.html`  | 任务表单：新建 / 编辑 / 创建子任务（支持改父任务，带循环引用校验）           |
+| `index.html`      | 登录页（默认账号 `admin` / `admin123`），登录后直达任务页       |
+| `taskflow.html`   | 任务管理：树形展示、折叠/展开、完成切换、子任务、级联删除、一键开始计时          |
+| `task-form.html`  | 任务表单：新建 / 编辑 / 创建子任务、计时模式与计划时长、父任务调整（带循环引用校验） |
+| `timer.html`      | 计时器：倒计时 / 正计时、暂停恢复、到点声音与系统通知、计时历史               |
+| `mindmap.html`    | 思维导图：自绘 SVG 水平树、展开折叠、拖拽平移与滚轮缩放、双击节点编辑          |
+| `gantt.html`      | 甘特图：按周 / 月排期、今天高亮、优先级配色、点击任务条编辑                |
+| `dashboard.html`  | 数据看板：统计、今日推荐、双热力色带、任务分布、数据导出 / 导入 / 清空          |
 | `404.html`        | 站点 404 页                                        |
-| `assets/app.js`   | 核心逻辑：`Store` / `Auth` / `Tasks` / `UI` 四个模块    |
+| `assets/app.js`   | 核心逻辑：`Store` / `Auth` / `Tasks` / `Timer` / `UI` 五个模块 |
 | `assets/style.css`| 样式表                                             |
+
+底部导航为：任务 / 计时 / 导图 / 甘特 / 数据，登录后不再有独立首页。
 
 ### 13.2 数据存储
 
@@ -680,6 +685,8 @@ CaraneWebTest/                           # 项目根目录
 | `caraneweb.users.v1`   | 本地账号（密码为 SHA-256 摘要）  |
 | `caraneweb.session.v1` | 当前登录会话                |
 | `caraneweb.tasks.v1`   | 全部任务数据                |
+| `caraneweb.timer.v1`   | 当前计时会话（绝对时间戳，可恢复）   |
+| `caraneweb.history.v1` | 计时历史记录                |
 
 > 数据仅保存在当前浏览器，不会上传服务器。更换设备或清理缓存前，请在首页「数据管理」中导出 JSON 备份。
 >
@@ -704,7 +711,8 @@ python -m http.server 8000
 
 ```
 CaraneWebTest/
-├── index.html / home.html / taskflow.html / task-form.html / 404.html
+├── index.html  taskflow.html  task-form.html
+├── timer.html  mindmap.html  gantt.html  dashboard.html  404.html
 ├── assets/            # 静态版样式与脚本
 ├── .nojekyll          # 禁用 Jekyll
 ├── php/               # PHP + MariaDB 版（原根目录内容）

@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>甘特图 · CaraneWebTest</title>
+    <link rel="stylesheet" href="assets/style.css">
+</head>
+<body class="app-page">
+    <div id="app-header"></div>
+
+    <main class="container">
+        <div class="page-header">
+            <div>
+                <h2 class="page-title">甘特图</h2>
+                <p class="page-subtitle" id="page-subtitle"></p>
+            </div>
+            <div class="toolbar">
+                <button type="button" class="btn btn-sm" id="btn-prev">‹</button>
+                <button type="button" class="btn btn-sm" id="btn-today">今天</button>
+                <button type="button" class="btn btn-sm" id="btn-next">›</button>
+                <button type="button" class="btn btn-sm" id="btn-mode">按月查看</button>
+            </div>
+        </div>
+
+        <div class="card gantt-card">
+            <div class="gantt-head" id="gantt-head"></div>
+            <div class="gantt-body" id="gantt-body"></div>
+        </div>
+
+        <p class="data-hint">仅显示设置了开始日期或截止日期的任务；点击任务条可进入编辑。</p>
+    </main>
+
+    <div id="app-footer"></div>
+    <div id="app-nav"></div>
+
+    <script src="assets/app.js"></script>
+    <script>
+    (function () {
+        'use strict';
+        var App = window.App;
+        var el = App.el;
+
+        if (!App.UI.renderShell('gantt')) return;
+        App.UI.renderFooter();
+
+        var WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+        var mode = 'week';           // week | month
+        var anchor = new Date();     // 当前视图锚点日期
+        var today = new Date();
+
+        /** 计算视图日期区间 */
+        function buildRange() {
+            var start = new Date(anchor.getTime());
+            start.setHours(0, 0, 0, 0);
+
+            if (mode === 'week') {
+                // 以周一为一周起点
+                var offset = (start.getDay() + 6) % 7;
+                start = App.addDays(start, -offset);
+                var days = [];
+                for (var i = 0; i < 7; i++) days.push(App.addDays(start, i));
+                return { start: days[0], end: days[6], days: days };
+            }
+
+            start.setDate(1);
+            var last = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
+            var monthDays = [];
+            for (var d = 0; d < last; d++) monthDays.push(App.addDays(start, d));
+            return { start: monthDays[0], end: monthDays[last - 1], days: monthDays };
+        }
+
+        /** 任务与视图区间的交集（天索引，含端点） */
+        function overlap(task, range) {
+            var start = task.start_date || task.due_date;
+            var end = task.due_date || task.start_date;
+            var from = App.parseDay(start);
+            var to = App.parseDay(end);
+            if (!from || !to) return null;
+            if (to < from) to = from;
+
+            var rangeStart = range.start.getTime();
+            var rangeEnd = range.end.getTime() + 24 * 3600 * 1000 - 1;
+            if (to < range.start || from > range.end) return null;
+
+            var begin = Math.max(0, Math.round((from.getTime() - rangeStart) / 86400000));
+            var finish = Math.min(range.days.length - 1,
+                Math.round((to.getTime() - rangeStart) / 86400000));
+            return { begin: begin, finish: finish, span: finish - begin + 1 };
+        }
+
+        function render() {
+            var range = buildRange();
+            var total = range.days.length;
+
+            App.$('#page-subtitle').textContent = mode === 'week'
+                ? App.formatDate(App.toDay(range.start)) + ' — ' + App.formatDate(App.toDay(range.end)) + '（本周）'
+                : range.start.getFullYear() + '年' + (range.start.getMonth() + 1) + '月';
+            App.$('#btn-mode').textContent = mode === 'week' ? '按月查看' : '按周查看';
+
+            /* --- 表头 --- */
+            var head = App.$('#gantt-head');
+            head.innerHTML = '';
+            head.appendChild(el('div', { class: 'gantt-corner' }));
+            range.days.forEach(function (day) {
+                var isToday = App.toDay(day) === App.todayStr();
+                head.appendChild(el('div', {
+                    class: 'gantt-day' + (isToday ? ' today' : ''),
+                    style: 'width:' + (100 / total) + '%'
+                }, [
+                    el('span', { class: 'gantt-day-num', text: String(day.getDate()) }),
+                    el('span', { class: 'gantt-day-week', text: WEEKDAYS[day.getDay()] })
+                ]));
+            });
+
+            /* --- 任务行 --- */
+            var body = App.$('#gantt-body');
+            body.innerHTML = '';
+
+            var tasks = App.Tasks.all().filter(function (task) {
+                return task.start_date || task.due_date;
+            }).sort(function (a, b) {
+                return String(a.start_date || a.due_date).localeCompare(String(b.start_date || b.due_date));
+            });
+
+            if (!tasks.length) {
+                body.appendChild(el('div', { class: 'empty-state' }, [
+                    el('p', { class: 'empty-icon', text: '📊' }),
+                    el('p', { class: 'empty-text', text: '暂无可排期的任务' }),
+                    el('p', { class: 'empty-hint', text: '为任务设置开始日期或截止日期后，将显示在这里' })
+                ]));
+                return;
+            }
+
+            tasks.forEach(function (task) {
+                var hit = overlap(task, range);
+                var row = el('div', { class: 'gantt-row' });
+
+                row.appendChild(el('div', { class: 'gantt-label', title: task.title, text: task.title }));
+
+                var track = el('div', { class: 'gantt-track' });
+                for (var i = 0; i < total; i++) {
+                    track.appendChild(el('div', {
+                        class: 'gantt-cell' + (App.toDay(range.days[i]) === App.todayStr() ? ' today' : ''),
+                        style: 'width:' + (100 / total) + '%'
+                    }));
+                }
+                if (hit) {
+                    var cls = 'gantt-bar ' + (App.PRIORITY_CLASS[task.priority] || 'pri-none') +
+                        (task.completed ? ' done' : '');
+                    track.appendChild(el('a', {
+                        href: 'task-form.html?id=' + task.id,
+                        class: cls,
+                        title: task.title + ' · ' + (task.start_date || '') + ' → ' + (task.due_date || ''),
+                        text: task.title,
+                        style: 'left:' + (hit.begin * (100 / total)) + '%;width:' +
+                            (hit.span * (100 / total)) + '%'
+                    }));
+                }
+                row.appendChild(track);
+                body.appendChild(row);
+            });
+
+            today = new Date();
+        }
+
+        App.$('#btn-prev').addEventListener('click', function () {
+            anchor = mode === 'week' ? App.addDays(anchor, -7)
+                : new Date(anchor.getFullYear(), anchor.getMonth() - 1, 1);
+            render();
+        });
+        App.$('#btn-next').addEventListener('click', function () {
+            anchor = mode === 'week' ? App.addDays(anchor, 7)
+                : new Date(anchor.getFullYear(), anchor.getMonth() + 1, 1);
+            render();
+        });
+        App.$('#btn-today').addEventListener('click', function () {
+            anchor = new Date();
+            render();
+        });
+        App.$('#btn-mode').addEventListener('click', function () {
+            mode = mode === 'week' ? 'month' : 'week';
+            render();
+        });
+
+        render();
+    })();
+    </script>
+</body>
+</html>

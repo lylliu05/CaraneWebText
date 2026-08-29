@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>计时 · CaraneWebTest</title>
+    <link rel="stylesheet" href="assets/style.css">
+</head>
+<body class="app-page">
+    <div id="app-header"></div>
+
+    <main class="container container-narrow">
+        <div id="flash-host"></div>
+
+        <div class="page-header">
+            <h2 class="page-title">计时器</h2>
+            <a href="taskflow.html" class="btn btn-sm">任务列表</a>
+        </div>
+
+        <!-- 计时中 -->
+        <section class="card timer-card" id="panel-running" hidden>
+            <p class="timer-task" id="timer-task"></p>
+            <div class="timer-clock" id="timer-clock">00:00</div>
+            <p class="timer-mode" id="timer-mode"></p>
+            <div class="timer-progress"><div class="timer-progress-bar" id="timer-bar"></div></div>
+            <div class="timer-actions">
+                <button type="button" class="btn" id="btn-toggle">暂停</button>
+                <button type="button" class="btn btn-primary" id="btn-stop">结束并保存</button>
+                <button type="button" class="btn btn-danger" id="btn-abort">放弃</button>
+            </div>
+        </section>
+
+        <!-- 未计时 -->
+        <section class="card" id="panel-idle" hidden>
+            <h3>开始一次计时</h3>
+            <form id="start-form">
+                <div class="form-group">
+                    <label for="task_id">选择任务</label>
+                    <select id="task_id" required></select>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="mode">计时模式</label>
+                        <select id="mode">
+                            <option value="COUNTDOWN">倒计时</option>
+                            <option value="STOPWATCH">正计时</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="minutes">计划时长（分钟）</label>
+                        <input type="number" id="minutes" min="1" max="600" value="25">
+                    </div>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary">开始计时</button>
+                </div>
+                <p class="data-hint">「计划时长」仅在倒计时模式下生效。任务自带的计划时长会自动填入。</p>
+            </form>
+        </section>
+
+        <section class="card">
+            <h3>今日计时</h3>
+            <div class="stat-row" id="today-stat"></div>
+        </section>
+
+        <section class="card">
+            <h3>最近记录</h3>
+            <ul class="record-list" id="history-list"></ul>
+        </section>
+    </main>
+
+    <div id="app-footer"></div>
+    <div id="app-nav"></div>
+
+    <script src="assets/app.js"></script>
+    <script>
+    (function () {
+        'use strict';
+        var App = window.App;
+        var el = App.el;
+
+        if (!App.UI.renderShell('timer')) return;
+        App.UI.renderFooter();
+        App.UI.consumeFlash();
+
+        var runningPanel = App.$('#panel-running');
+        var idlePanel = App.$('#panel-idle');
+        var ticker = null;
+
+        /* ===== 到点提醒 ===== */
+        function beep(times) {
+            try {
+                var Ctx = window.AudioContext || window.webkitAudioContext;
+                if (!Ctx) return;
+                var ctx = new Ctx();
+                for (var i = 0; i < (times || 3); i++) {
+                    var at = ctx.currentTime + i * 0.6;
+                    var osc = ctx.createOscillator();
+                    var gain = ctx.createGain();
+                    osc.frequency.value = 880;
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    gain.gain.setValueAtTime(0.001, at);
+                    gain.gain.exponentialRampToValueAtTime(0.2, at + 0.05);
+                    gain.gain.exponentialRampToValueAtTime(0.001, at + 0.45);
+                    osc.start(at);
+                    osc.stop(at + 0.5);
+                }
+                window.setTimeout(function () { ctx.close(); }, (times || 3) * 600 + 1200);
+            } catch (e) { /* 浏览器不支持音频时忽略 */ }
+        }
+
+        function notify(title, body) {
+            if (!('Notification' in window)) return;
+            if (Notification.permission === 'granted') {
+                try { new Notification(title, { body: body }); } catch (e) { /* 忽略 */ }
+            }
+        }
+
+        /* ===== 渲染：计时中 ===== */
+        function renderRunning(state) {
+            idlePanel.hidden = true;
+            runningPanel.hidden = false;
+
+            App.$('#timer-task').textContent = state.title;
+            App.$('#timer-mode').textContent = state.mode === 'COUNTDOWN'
+                ? '倒计时 · 计划 ' + App.formatDuration(state.durationMs / 1000) + (state.status === 'paused' ? ' · 已暂停' : '')
+                : '正计时' + (state.status === 'paused' ? ' · 已暂停' : '');
+
+            var shown = state.mode === 'COUNTDOWN' ? state.remainingMs : state.elapsedMs;
+            App.$('#timer-clock').textContent = App.formatClock(shown);
+
+            var percent = state.mode === 'COUNTDOWN' && state.durationMs > 0
+                ? Math.min(100, (state.elapsedMs / state.durationMs) * 100)
+                : 0;
+            App.$('#timer-bar').style.width = percent + '%';
+
+            App.$('#btn-toggle').textContent = state.status === 'paused' ? '继续' : '暂停';
+        }
+
+        /* ===== 渲染：未计时 ===== */
+        function renderIdle() {
+            runningPanel.hidden = true;
+            idlePanel.hidden = false;
+
+            var select = App.$('#task_id');
+            var previous = select.value;
+            select.innerHTML = '';
+
+            var list = App.Tasks.all().filter(function (task) { return !task.completed; });
+            if (!list.length) {
+                select.appendChild(el('option', { value: '', text: '（暂无未完成任务）' }));
+                App.$('#start-form').querySelector('button[type="submit"]').disabled = true;
+            } else {
+                list.forEach(function (task) {
+                    select.appendChild(el('option', { value: String(task.id), text: task.title }));
+                });
+                if (previous) select.value = previous;
+                syncPlan(Number(select.value));
+            }
+        }
+
+        /** 选中任务后回填其计划时长与计时模式 */
+        function syncPlan(taskId) {
+            var task = App.Tasks.get(taskId);
+            if (!task) return;
+            if (task.timer_type) App.$('#mode').value = task.timer_type;
+            App.$('#minutes').value = task.duration_seconds
+                ? Math.max(1, Math.round(task.duration_seconds / 60))
+                : 25;
+        }
+
+        /* ===== 统计与历史 ===== */
+        function renderStats() {
+            var today = App.todayStr();
+            var seconds = App.Timer.secondsOn(today);
+            var todayRecords = App.Timer.history().filter(function (item) { return item.date === today; });
+
+            var host = App.$('#today-stat');
+            host.innerHTML = '';
+            [
+                { num: App.formatDuration(seconds), label: '今日计时' },
+                { num: String(todayRecords.length), label: '今日次数' },
+                { num: String(App.Tasks.count(true)), label: '已完成任务' }
+            ].forEach(function (item) {
+                host.appendChild(el('div', { class: 'stat-mini' }, [
+                    el('span', { class: 'stat-mini-num', text: item.num }),
+                    el('span', { class: 'stat-mini-label', text: item.label })
+                ]));
+            });
+
+            var listHost = App.$('#history-list');
+            listHost.innerHTML = '';
+            var records = App.Timer.history().slice(-10).reverse();
+            if (!records.length) {
+                listHost.appendChild(el('li', { class: 'empty-hint', text: '暂无计时记录' }));
+                return;
+            }
+            records.forEach(function (item) {
+                listHost.appendChild(el('li', { class: 'record-item' }, [
+                    el('span', { class: 'record-title', text: item.title }),
+                    el('span', { class: 'record-meta', text: App.formatDate(item.date) + ' · ' + App.formatDuration(item.seconds) }),
+                    el('span', {
+                        class: 'record-tag ' + (item.aborted ? 'aborted' : ''),
+                        text: item.aborted ? '已放弃' : (item.mode === 'COUNTDOWN' ? '倒计时' : '正计时')
+                    })
+                ]));
+            });
+        }
+
+        /* ===== 每秒刷新 ===== */
+        function tick() {
+            var state = App.Timer.state();
+            if (!state) {
+                renderIdle();
+                renderStats();
+                return;
+            }
+            if (state.mode === 'COUNTDOWN' && state.finished && state.status === 'running') {
+                App.Timer.stop(false);
+                beep(3);
+                notify('计时结束', state.title + ' · ' + App.formatDuration(state.durationMs / 1000));
+                App.UI.flash('计时结束：' + state.title);
+                renderIdle();
+                renderStats();
+                return;
+            }
+            renderRunning(state);
+            renderStats();
+        }
+
+        /* ===== 事件 ===== */
+        App.$('#start-form').addEventListener('submit', function (event) {
+            event.preventDefault();
+            var task = App.Tasks.get(App.$('#task_id').value);
+            if (!task) return;
+            if ('Notification' in window && Notification.permission === 'default') {
+                Notification.requestPermission();
+            }
+            // 首次交互时解锁音频上下文（浏览器自动播放策略）
+            beep(0);
+            App.Timer.start(task, App.$('#mode').value, App.$('#minutes').value);
+            App.UI.toast('已开始计时：' + task.title);
+            tick();
+        });
+
+        App.$('#task_id').addEventListener('change', function () {
+            syncPlan(Number(App.$('#task_id').value));
+        });
+
+        App.$('#btn-toggle').addEventListener('click', function () {
+            var state = App.Timer.state();
+            if (!state) return;
+            if (state.status === 'paused') App.Timer.resume();
+            else App.Timer.pause();
+            tick();
+        });
+
+        App.$('#btn-stop').addEventListener('click', function () {
+            var seconds = App.Timer.stop(false);
+            App.UI.flash('已保存本次计时：' + App.formatDuration(seconds));
+            tick();
+        });
+
+        App.$('#btn-abort').addEventListener('click', function () {
+            if (!window.confirm('放弃本次计时？时长不会被计入统计。')) return;
+            App.Timer.stop(true);
+            App.UI.flash('已放弃本次计时', 'error');
+            tick();
+        });
+
+        tick();
+        ticker = window.setInterval(tick, 1000);
+        window.addEventListener('beforeunload', function () { window.clearInterval(ticker); });
+    })();
+    </script>
+</body>
+</html>

@@ -755,3 +755,337 @@ body {
     color: var(--color-text-light);
     flex-shrink: 0;
 }
+
+/* ===== 工具栏 ===== */
+.toolbar {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+/* ===== 计时器 ===== */
+.timer-card {
+    text-align: center;
+    padding: 32px 24px;
+}
+
+.timer-task {
+    font-size: 1.05rem;
+    font-weight: 600;
+    margin-bottom: 12px;
+}
+
+.timer-clock {
+    font-size: 3.2rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+}
+
+.timer-mode {
+    color: var(--color-text-light);
+    font-size: 0.85rem;
+    margin-bottom: 16px;
+}
+
+.timer-progress {
+    height: 6px;
+    background: #edf2f7;
+    border-radius: 999px;
+    overflow: hidden;
+    margin-bottom: 20px;
+}
+
+.timer-progress-bar {
+    display: block;
+    height: 100%;
+    width: 0;
+    background: var(--color-primary);
+    transition: width 0.3s linear;
+}
+
+.timer-actions {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    flex-wrap: wrap;
+}
+
+/* ===== 迷你统计 ===== */
+.stat-row {
+    display: flex;
+    gap: 12px;
+}
+
+.stat-mini {
+    flex: 1;
+    text-align: center;
+    padding: 14px 8px;
+    background: #f7fafc;
+    border-radius: var(--radius);
+}
+
+.stat-mini-num {
+    display: block;
+    font-size: 1.3rem;
+    font-weight: 700;
+}
+
+.stat-mini-label {
+    display: block;
+    font-size: 0.78rem;
+    color: var(--color-text-light);
+    margin-top: 2px;
+}
+
+/* ===== 记录列表 ===== */
+.record-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.record-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.85rem;
+}
+
+.record-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.record-meta {
+    color: var(--color-text-light);
+    font-size: 0.78rem;
+    white-space: nowrap;
+}
+
+.record-tag {
+    font-size: 0.68rem;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: #c6f6d5;
+    color: #22543d;
+    white-space: nowrap;
+}
+
+.record-tag.aborted {
+    background: #fed7d7;
+    color: #742a2a;
+}
+
+/* ===== 思维导图 ===== */
+.mindmap-card {
+    padding: 8px;
+}
+
+.mindmap-canvas {
+    overflow: auto;
+    max-height: 60vh;
+    border-radius: var(--radius);
+    background: #fbfcfe;
+}
+
+.mindmap-svg {
+    display: block;
+    cursor: grab;
+}
+
+.mindmap-svg.grabbing {
+    cursor: grabbing;
+}
+
+.mm-link {
+    fill: none;
+    stroke: #cbd5e0;
+    stroke-width: 1.5;
+}
+
+.mm-node rect {
+    fill: #fff;
+    stroke: #cbd5e0;
+    stroke-width: 1.5;
+    cursor: pointer;
+}
+
+.mm-node text {
+    font-size: 12px;
+    fill: var(--color-text);
+    pointer-events: none;
+}
+
+.mm-node.mm-done rect { fill: #c6f6d5; stroke: #38a169; }
+.mm-node.mm-doing rect { fill: #ebf3ff; stroke: #2f6fed; }
+.mm-node.mm-todo rect { fill: #fff; stroke: #cbd5e0; }
+
+.mm-badge {
+    font-size: 11px;
+    fill: var(--color-text-light);
+    text-anchor: end;
+}
+
+/* ===== 甘特图 ===== */
+.gantt-card {
+    padding: 0;
+    overflow: hidden;
+}
+
+.gantt-head,
+.gantt-row {
+    display: flex;
+    align-items: center;
+}
+
+.gantt-head {
+    border-bottom: 1px solid var(--color-border);
+    padding: 8px 0;
+    background: #f7fafc;
+}
+
+.gantt-corner,
+.gantt-label {
+    width: 150px;
+    flex-shrink: 0;
+    padding-left: 16px;
+    font-size: 0.82rem;
+}
+
+.gantt-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding-right: 10px;
+    color: var(--color-text);
+}
+
+.gantt-day {
+    text-align: center;
+    font-size: 0.72rem;
+    color: var(--color-text-light);
+}
+
+.gantt-day.today {
+    color: var(--color-primary);
+    font-weight: 700;
+}
+
+.gantt-day-num {
+    display: block;
+    font-size: 0.82rem;
+}
+
+.gantt-day-week {
+    display: block;
+    font-size: 0.68rem;
+}
+
+.gantt-body {
+    max-height: 56vh;
+    overflow: auto;
+}
+
+.gantt-row {
+    height: 34px;
+    border-bottom: 1px solid #f0f4f8;
+}
+
+.gantt-track {
+    position: relative;
+    flex: 1;
+    display: flex;
+    height: 100%;
+    align-items: center;
+    padding-right: 16px;
+}
+
+.gantt-cell {
+    height: 100%;
+    border-left: 1px solid #f0f4f8;
+}
+
+.gantt-cell.today {
+    background: #ebf3ff;
+}
+
+.gantt-bar {
+    position: absolute;
+    top: 6px;
+    height: 22px;
+    line-height: 22px;
+    padding: 0 6px;
+    border-radius: 4px;
+    font-size: 0.72rem;
+    color: #fff;
+    text-decoration: none;
+    overflow: hidden;
+    white-space: nowrap;
+    background: #718096;
+}
+
+.gantt-bar.pri-none { background: #718096; }
+.gantt-bar.pri-low { background: #38a169; }
+.gantt-bar.pri-medium { background: #dd6b20; }
+.gantt-bar.pri-high { background: #e53e3e; }
+.gantt-bar.done { opacity: 0.5; text-decoration: line-through; }
+
+/* ===== 数据看板 ===== */
+.heat-band {
+    display: flex;
+    gap: 3px;
+}
+
+.heat-cell {
+    flex: 1;
+    height: 26px;
+    border-radius: 3px;
+    background: #edf2f7;
+}
+
+.dist-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 14px;
+}
+
+.dist-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.85rem;
+}
+
+.dist-label {
+    width: 110px;
+    flex-shrink: 0;
+    color: var(--color-text-light);
+}
+
+.dist-bar {
+    flex: 1;
+    height: 8px;
+    background: #edf2f7;
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.dist-bar-fill {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+}
+
+.dist-value {
+    width: 74px;
+    text-align: right;
+    flex-shrink: 0;
+    color: var(--color-text-light);
+}

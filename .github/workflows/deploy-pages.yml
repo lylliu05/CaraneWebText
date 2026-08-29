@@ -28,7 +28,7 @@ jobs:
       - name: Prepare site
         run: |
           mkdir -p _site
-          cp index.html home.html taskflow.html task-form.html 404.html .nojekyll _site/
+          cp index.html taskflow.html task-form.html timer.html mindmap.html gantt.html dashboard.html 404.html .nojekyll _site/
           cp -r assets _site/
 
       - name: Upload artifact
